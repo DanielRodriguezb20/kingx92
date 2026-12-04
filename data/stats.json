@@ -1,0 +1,25 @@
+{
+  "updated": "2026-12-03T15:00:00.000Z",
+  "source": "https://rocketleague.tracker.network/rocket-league/profile/epic/kingx92/overview",
+  "career": {
+    "wins": 11394,
+    "goals": 31002,
+    "assists": 13109,
+    "saves": 21918,
+    "mvps": 4949,
+    "shots": 67914
+  },
+  "ranks": {
+    "2v2": { "mmr": 1447, "peak": 1521, "peakSeason": 24 },
+    "3v3": { "mmr": 1296, "peak": 1314, "peakSeason": 20 },
+    "1v1": { "mmr": 943, "peak": 943, "peakSeason": 24 }
+  },
+  "modes": {
+    "heatseeker": 871,
+    "hoops": 790,
+    "rumble": 771,
+    "quads": 760,
+    "snowday": 593,
+    "dropshot": 533
+  }
+}
