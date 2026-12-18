@@ -66,6 +66,23 @@ En local:
 FIRECRAWL_API_KEY=tu_clave node tools/fetch-stats.mjs
 ```
 
+### Si Tracker bloquea el scrape (CAPTCHA)
+
+Actualización manual desde tu navegador:
+
+1. Abre en Chrome
+   https://rocketleague.tracker.network/rocket-league/profile/epic/kingx92/overview
+   y espera a que carguen los números (si sale "Human Check", resuélvelo y recarga).
+2. `Ctrl+S` → tipo **Página web, completa** → guarda como `kingx92.html`.
+3. Desde la carpeta del proyecto:
+
+```bash
+node tools/fetch-stats.mjs C:/Users/tu_usuario/Downloads/kingx92.html
+git add data/stats.json && git commit -m "chore: actualizar estadísticas" && git push
+```
+
+La página publicada se actualiza sola en ~1 minuto tras el push.
+
 ### Qué actualiza y qué no
 
 - Sí: victorias, goles, asistencias, salvadas, MVPs, tiros; MMR actual, pico y

@@ -30,57 +30,76 @@ const num = (value) => Number(String(value ?? "").replace(/[^\d]/g, ""));
 const clean = (html) =>
   html.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-async function fetchHtml() {
+async function scrape() {
   if (!API_KEY) {
     throw new Error(
       "Falta FIRECRAWL_API_KEY. Crea una clave en https://firecrawl.dev y guárdala como secreto del repo."
     );
   }
 
+  const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${API_KEY}`,
+    },
+    body: JSON.stringify({
+      url: PROFILE_URL,
+      // Tracker pide un CAPTCHA a los bots: hace falta el proxy stealth
+      // y darle tiempo a que termine de compilar el perfil.
+      formats: ["rawHtml"],
+      onlyMainContent: false,
+      maxAge: 0,
+      proxy: "stealth",
+      waitFor: 30000,
+      timeout: 120000,
+      actions: [
+        { type: "wait", milliseconds: 8000 },
+        { type: "scroll", direction: "down" },
+        { type: "wait", milliseconds: 4000 },
+        { type: "scroll", direction: "down" },
+        { type: "wait", milliseconds: 4000 },
+      ],
+    }),
+  });
+
+  const body = await res.json().catch(() => null);
+
+  if (!res.ok || body?.success === false) {
+    const message = body?.error || `HTTP ${res.status}`;
+    const error = new Error(message);
+    if ([401, 402, 403].includes(res.status)) error.fatal = true;
+    throw error;
+  }
+
+  const html = body?.data?.rawHtml || body?.data?.html;
+  if (!html || typeof html !== "string") throw new Error("Firecrawl no devolvió HTML.");
+  return { html, credits: body?.data?.metadata?.creditsUsed };
+}
+
+// La página a veces responde a medio cargar: reintenta hasta tener los datos.
+async function fetchStats() {
+  let last = "";
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${API_KEY}`,
-        },
-        body: JSON.stringify({
-          url: PROFILE_URL,
-          // Tracker pide un CAPTCHA a los bots: hace falta el proxy stealth
-          // y darle tiempo a que termine de compilar el perfil.
-          formats: ["rawHtml"],
-          onlyMainContent: false,
-          maxAge: 0,
-          proxy: "stealth",
-          waitFor: 25000,
-          timeout: 120000,
-          actions: [
-            { type: "wait", milliseconds: 8000 },
-            { type: "scroll", direction: "down" },
-            { type: "wait", milliseconds: 4000 },
-          ],
-        }),
-      });
+      const { html, credits } = await scrape();
+      const career = parseCareer(html);
+      const playlists = parsePlaylists(html);
+      console.log(`Intento ${attempt}: ${html.length} caracteres, ${credits ?? "?"} créditos.`);
 
-      const body = await res.json().catch(() => null);
-
-      if (!res.ok || body?.success === false) {
-        const message = body?.error || `HTTP ${res.status}`;
-        const error = new Error(message);
-        if ([401, 402, 403].includes(res.status)) error.fatal = true;
-        throw error;
+      if (career.wins && playlists.ranks["2v2"]?.mmr) {
+        return { career, ...playlists };
       }
-
-      const html = body?.data?.rawHtml || body?.data?.html;
-      if (!html || typeof html !== "string") throw new Error("Firecrawl no devolvió HTML.");
-      return { html, credits: body?.data?.metadata?.creditsUsed };
+      last = clean(html).slice(0, 200);
+      console.warn("El HTML vino sin datos (CAPTCHA o carga a medias).");
     } catch (error) {
-      if (error.fatal || attempt === 3) throw error;
-      console.warn(`Intento ${attempt} fallido: ${error.message}. Reintentando…`);
-      await sleep(15000);
+      if (error.fatal) throw error;
+      last = error.message;
+      console.warn(`Intento ${attempt} fallido: ${error.message}`);
     }
+    if (attempt < 3) await sleep(20000);
   }
+  throw new Error(`No se pudo leer el perfil tras 3 intentos. Último resultado: ${last}`);
 }
 
 function parseCareer(html) {
@@ -192,29 +211,29 @@ function merge(previous, { career, ranks, modes, peakSeasons }) {
   return { next, changed };
 }
 
+const localFile = process.argv[2];
 const previous = JSON.parse(await readFile(OUTPUT, "utf8"));
-let html;
+let parsed;
 try {
-  const result = await fetchHtml();
-  html = result.html;
-  console.log(`HTML recibido (${html.length} caracteres, ${result.credits ?? "?"} créditos).`);
+  if (localFile) {
+    // Uso: node tools/fetch-stats.mjs kingx92.html
+    // (página del perfil guardada desde el navegador con Ctrl+S)
+    const html = await readFile(localFile, "utf8");
+    const career = parseCareer(html);
+    const playlists = parsePlaylists(html);
+    if (!career.wins || !playlists.ranks["2v2"]?.mmr) {
+      throw new Error("El archivo no trae los datos del perfil (¿se guardó antes de que cargara?).");
+    }
+    parsed = { career, ...playlists };
+  } else {
+    parsed = await fetchStats();
+  }
 } catch (error) {
   console.error(`No se pudieron traer las estadísticas: ${error.message}`);
   process.exit(1);
 }
 
-const career = parseCareer(html);
-const playlists = parsePlaylists(html);
-
-if (!career.wins || !playlists.ranks["2v2"]?.mmr) {
-  console.error(
-    `La página no trajo los datos esperados (probablemente CAPTCHA). Se conserva data/stats.json.\n` +
-      `Fragmento: ${clean(html).slice(0, 300)}`
-  );
-  process.exit(1);
-}
-
-const { next, changed } = merge(previous, { career, ...playlists });
+const { next, changed } = merge(previous, parsed);
 if (!changed) {
   console.log("Sin cambios: data/stats.json queda igual.");
   process.exit(0);
